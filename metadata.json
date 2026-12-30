@@ -1,0 +1,6 @@
+{
+  "name": "AURA SPACE",
+  "description": "Dark cosmic luxury oversized streetwear D2C storefront featuring limited drops, a 3D mansion walk-in closet, and an AI-powered Custom Print Studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

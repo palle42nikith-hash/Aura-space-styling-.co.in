@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "Sanitized customer order record stored after payment verification. Never contains raw high-resolution printFileUrl or private print-ready assets.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "awbNumber": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "customerName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "state": { "type": "string" },
+        "pincode": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["upi", "card", "netbanking", "cod"] },
+        "paymentReference": { "type": "string" },
+        "paymentVerified": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["Confirmed", "In Print Lab", "Quality Check", "Dispatched", "Delivered"]
+        },
+        "subtotal": { "type": "number" },
+        "shippingFee": { "type": "number" },
+        "codFee": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "total": { "type": "number" },
+        "hasCustomItems": { "type": "boolean" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "size": { "type": "string" },
+              "color": { "type": "string" },
+              "gsm": { "type": "number" },
+              "garmentType": { "type": "string" },
+              "quantity": { "type": "number" },
+              "unitPrice": { "type": "number" },
+              "isCustom": { "type": "boolean" },
+              "previewUrl": { "type": "string" }
+            }
+          }
+        },
+        "userId": { "type": "string" }
+      },
+      "required": [
+        "orderId",
+        "awbNumber",
+        "createdAt",
+        "customerName",
+        "city",
+        "state",
+        "pincode",
+        "paymentMethod",
+        "paymentVerified",
+        "status",
+        "total",
+        "items"
+      ]
+    },
+    "PrivatePrintJob": {
+      "title": "PrivatePrintJob",
+      "description": "Admin-only print fulfillment metadata linking an order item to its private server-stored 300 DPI transparent PNG print file and exact print parameters.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "itemIndex": { "type": "number" },
+        "itemName": { "type": "string" },
+        "garmentType": { "type": "string" },
+        "color": { "type": "string" },
+        "size": { "type": "string" },
+        "gsm": { "type": "number" },
+        "placement": { "type": "string" },
+        "scale": { "type": "number" },
+        "contrast": { "type": "number" },
+        "brightness": { "type": "number" },
+        "opacity": { "type": "number" },
+        "printFileKey": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["orderId", "itemIndex", "itemName", "garmentType", "color", "size", "placement", "printFileKey", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Store owner/admin role document.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] },
+        "email": { "type": "string" }
+      },
+      "required": ["role", "email"]
+    }
+  },
+  "auth": {
+    "providers": ["google"]
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer order records (sanitized; zero raw printFileUrl fields)."
+    },
+    "/private_print_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/PrivatePrintJob" },
+      "description": "Admin-only print job records containing print specifications and private file references."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Explicit admin UID allowlist."
+    }
+  }
+}

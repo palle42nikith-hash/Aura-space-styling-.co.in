@@ -1,0 +1,96 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'nikithpalle3@gmail.com'
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 80 && id.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    function isValidOrderStatus(status) {
+      return status in ['Confirmed', 'In Print Lab', 'Quality Check', 'Dispatched', 'Delivered'];
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['upi', 'card', 'netbanking', 'cod'];
+    }
+
+    // Strict validation ensuring customers can NEVER inject printFileUrl or private print fields
+    function isValidOrderCreate(data, orderId) {
+      let allowedKeys = [
+        'orderId', 'awbNumber', 'createdAt', 'customerName', 'email', 'phone',
+        'address', 'city', 'state', 'pincode', 'paymentMethod', 'paymentReference',
+        'paymentVerified', 'status', 'subtotal', 'shippingFee', 'codFee',
+        'gstAmount', 'total', 'hasCustomItems', 'items', 'userId'
+      ];
+      return data.keys().hasAll([
+        'orderId', 'awbNumber', 'createdAt', 'customerName', 'city', 'state',
+        'pincode', 'paymentMethod', 'paymentVerified', 'status', 'total', 'items'
+      ])
+      && data.keys().hasOnly(allowedKeys)
+      && data.orderId == orderId
+      && isValidId(data.orderId)
+      && data.awbNumber is string && data.awbNumber.size() >= 5 && data.awbNumber.size() <= 40
+      && data.createdAt is string && data.createdAt.size() <= 40
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+      && (!('email' in data) || (data.email is string && data.email.size() <= 120))
+      && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+      && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+      && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+      && data.state is string && data.state.size() >= 1 && data.state.size() <= 60
+      && data.pincode is string && data.pincode.size() >= 4 && data.pincode.size() <= 12
+      && isValidPaymentMethod(data.paymentMethod)
+      && data.paymentVerified is bool
+      && isValidOrderStatus(data.status)
+      && data.total is number && data.total > 0 && data.total <= 500000
+      && data.items is list && data.items.size() >= 1 && data.items.size() <= 40
+      && (!('userId' in data) || (data.userId == 'guest' || (isAuthenticated() && data.userId == request.auth.uid)));
+    }
+
+    // Customer orders: creation validated strictly; reads/updates restricted to admin or owning user
+    match /orders/{orderId} {
+      allow create: if isValidId(orderId) && isValidOrderCreate(request.resource.data, orderId);
+      allow get: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin() && isValidOrderStatus(request.resource.data.status);
+      allow delete: if isAdmin();
+    }
+
+    // Private print-ready fulfillment jobs: strictly admin-only
+    match /private_print_jobs/{jobId} {
+      allow read, write: if isAdmin() && isValidId(jobId);
+    }
+
+    // Admin directory: admins may read their own record; client writes blocked
+    match /admins/{adminId} {
+      allow get: if isAdmin() || (isAuthenticated() && request.auth.uid == adminId);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Lightweight system ping doc (non-sensitive)
+    match /system/ping {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
