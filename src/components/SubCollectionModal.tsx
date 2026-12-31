@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Box, Check, ShoppingBag, X } from 'lucide-react';
 import { formatINR } from '../config/pricing';
 import { renderArtworkDataUrl } from '../lib/artworkRenderer';
@@ -48,6 +49,7 @@ function VariationTile({
     if (isPhotoOnly && photoSrc) {
       flattenGarmentCardPreview({
         isPhotoOnly: true,
+        baseColor: product.baseColor,
         photoSrc,
         side: variation.printPlacement,
         tintFilter: filterCss,
@@ -82,6 +84,7 @@ function VariationTile({
       setArtworkRef(artUrl);
       return flattenGarmentCardPreview({
         isPhotoOnly: false,
+        baseColor: product.baseColor,
         side: variation.printPlacement,
         artworkDataUrl: artUrl,
         printZoneBounds: variation.printZoneBounds,
@@ -108,6 +111,7 @@ function VariationTile({
     variation.layoutStyle,
     variation.printZoneBounds,
     product.isIsolatedGraphic,
+    product.baseColor,
     filterCss,
   ]);
 
@@ -117,6 +121,7 @@ function VariationTile({
     const reverseSide = isBackPrimary ? 'front' : 'back';
     flattenGarmentCardPreview({
       isPhotoOnly: false,
+      baseColor: product.baseColor,
       side: reverseSide,
       artworkDataUrl: isBackPrimary ? artworkRef : undefined,
       printZoneBounds: isBackPrimary
@@ -131,7 +136,7 @@ function VariationTile({
     return () => {
       cancelled = true;
     };
-  }, [hovered, isPhotoOnly, isBackPrimary, artworkRef, reverseFlatUrl, filterCss]);
+  }, [hovered, isPhotoOnly, isBackPrimary, artworkRef, reverseFlatUrl, filterCss, product.baseColor]);
 
   return (
     <button
@@ -216,53 +221,72 @@ export function SubCollectionModal({
 }: SubCollectionModalProps) {
   const [selectedVarId, setSelectedVarId] = useState<string>('');
   const [selectedSize, setSelectedSize] = useState<ShirtSize>('L');
-  const [visible, setVisible] = useState(false);
+
+  const variations = product?.variations?.length ? product.variations : [];
 
   useEffect(() => {
-    if (!product) {
-      setVisible(false);
-      return;
-    }
-    const defaultVar = product.variations.find((v) => v.isDefault) || product.variations[0];
+    if (!product || !variations.length) return;
+    const defaultVar = variations.find((v) => v.isDefault) || variations[0];
+    if (!defaultVar) return;
     setSelectedVarId(defaultVar.id);
-    const firstAvailable =
-      (defaultVar.sizeAvailability.L ? 'L' : SIZES.find((s) => defaultVar.sizeAvailability[s])) ||
-      'L';
+    const avail = defaultVar.sizeAvailability || ({} as Record<ShirtSize, boolean>);
+    const firstAvailable = (avail.L ? 'L' : SIZES.find((s) => avail[s])) || 'L';
     setSelectedSize(firstAvailable);
-    const raf = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(raf);
-  }, [product]);
+  }, [product, variations]);
 
   useEffect(() => {
     if (!product) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [product, onClose]);
 
-  if (!product) return null;
+  if (!product || typeof document === 'undefined') return null;
 
-  const activeVariation =
-    product.variations.find((v) => v.id === selectedVarId) || product.variations[0];
+  const activeVariation: ProductVariation =
+    variations.find((v) => v.id === selectedVarId) ||
+    variations[0] || {
+      id: `${product.id}-default`,
+      variationName: 'Main Edition',
+      isDefault: true,
+      cut: product.fit,
+      gsm: product.gsm,
+      price: product.price,
+      stockLeft: product.remaining,
+      printPlacement: product.printPlacement,
+      layoutStyle: product.layoutStyle,
+      motif: product.motif,
+      accentHex: product.accentHex,
+      secondaryHex: product.secondaryHex,
+      heroImage: product.heroImage,
+      isIsolatedGraphic: product.isIsolatedGraphic,
+      sizeAvailability: { S: true, M: true, L: true, XL: true, XXL: true },
+    };
+
+  const activeAvail = activeVariation.sizeAvailability || ({} as Record<ShirtSize, boolean>);
 
   const handleSelectVariation = (v: ProductVariation) => {
     setSelectedVarId(v.id);
-    if (!v.sizeAvailability[selectedSize]) {
-      const next = SIZES.find((s) => v.sizeAvailability[s]);
+    const avail = v.sizeAvailability || ({} as Record<ShirtSize, boolean>);
+    if (!avail[selectedSize]) {
+      const next = SIZES.find((s) => avail[s]);
       if (next) setSelectedSize(next);
     }
   };
 
-  const canAdd = Boolean(activeVariation.sizeAvailability[selectedSize]);
+  const canAdd = Boolean(activeAvail[selectedSize]);
   const garmentLabel = getGarmentTypeLabel(product.garmentType);
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 sm:p-6 backdrop-blur-sm transition-opacity duration-200 ${
-        visible ? 'opacity-100' : 'opacity-0'
-      }`}
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/82 p-3 sm:p-6 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -270,9 +294,7 @@ export function SubCollectionModal({
         aria-modal="true"
         aria-labelledby="subcollection-title"
         onClick={(e) => e.stopPropagation()}
-        className={`flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0E0E10] shadow-2xl transition-all duration-200 ${
-          visible ? 'scale-100 translate-y-0' : 'scale-95 translate-y-2'
-        }`}
+        className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0E0E10] shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4 sm:px-7 sm:py-5">
@@ -303,7 +325,7 @@ export function SubCollectionModal({
         {/* Body: 3-card selector grid */}
         <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {product.variations.map((variation) => (
+            {(variations.length ? variations : [activeVariation]).map((variation) => (
               <VariationTile
                 key={variation.id}
                 product={product}
@@ -342,7 +364,7 @@ export function SubCollectionModal({
               {/* Size Availability Pills */}
               <div className="flex items-center gap-1.5">
                 {SIZES.map((sz) => {
-                  const inStock = Boolean(activeVariation.sizeAvailability[sz]);
+                  const inStock = Boolean(activeAvail[sz]);
                   const active = selectedSize === sz && inStock;
                   return (
                     <button
@@ -395,6 +417,7 @@ export function SubCollectionModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

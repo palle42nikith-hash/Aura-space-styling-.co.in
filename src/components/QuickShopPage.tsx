@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowRight, Search, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
 import { formatINR } from '../config/pricing';
 import { PRODUCTS } from '../data/catalog';
@@ -98,6 +99,20 @@ export function QuickShopPage({
   const [aiBuilderOpen, setAiBuilderOpen] = useState(false);
   const [quickViewMode, setQuickViewMode] = useState<'photo' | '3d'>('photo');
 
+  useEffect(() => {
+    if (!quickViewProduct) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQuickViewProduct(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [quickViewProduct]);
+
   const tabCounts = useMemo(() => {
     const mens = PRODUCTS.filter((p) => p.audience === 'mens').length;
     const kids = PRODUCTS.filter((p) => p.audience === 'kids').length;
@@ -138,7 +153,7 @@ export function QuickShopPage({
           aria-label="Store department"
           className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5"
         >
-          <div className="inline-flex rounded-lg border border-white/12 bg-[#121214] p-1">
+          <div className="flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-white/12 bg-[#121214] p-1">
             {STORE_TABS.map((tab) => {
               const active = storeTab === tab.id;
               return (
@@ -191,6 +206,8 @@ export function QuickShopPage({
             <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[#F4F1EA] sm:text-4xl">
               {storeTab === 'custom'
                 ? 'Custom Print Studio'
+                : storeTab === 'kids'
+                ? "Kids' Streetwear Catalog"
                 : storeTab === 'womens'
                 ? "Women's Streetwear Catalog"
                 : "Men's Streetwear Catalog"}
@@ -441,15 +458,19 @@ export function QuickShopPage({
       </div>
 
       {/* Quick-View Modal */}
-      {quickViewProduct && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          onClick={() => setQuickViewProduct(null)}
-        >
+      {quickViewProduct &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-xl border border-white/14 bg-[#121214] md:grid-cols-2"
+            className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm"
+            onClick={() => setQuickViewProduct(null)}
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="grid max-h-[92vh] w-full max-w-4xl grid-cols-1 overflow-y-auto rounded-xl border border-white/14 bg-[#121214] md:grid-cols-2 md:overflow-hidden"
+            >
             <div className="relative aspect-[3/4] md:aspect-auto md:min-h-[500px] bg-[#0B0B0E]">
               {quickViewMode === 'photo' ? (
                 <TeeMockup product={quickViewProduct} preferPhoto />
@@ -590,8 +611,9 @@ export function QuickShopPage({
               </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Sub-Collection Drawer / Modal (Main + 2 Variations) */}
       <SubCollectionModal

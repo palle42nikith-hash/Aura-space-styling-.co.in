@@ -6,6 +6,7 @@ import {
   ProductVariation,
   ShirtSize,
 } from '../types';
+import { UNIQUE_PRODUCT_QUOTES } from '../lib/uniqueQuotes';
 
 export const HERO_ASSETS = {
   heroBanner: '/src/assets/images/hero_cosmic_drop_1798517820954.jpg',
@@ -2004,7 +2005,17 @@ export const PRODUCTS: Product[] = [
   ...buildBespokeProducts(MENS_OUTERWEAR_SPECS),
   ...buildBespokeProducts(KIDS_SPECS),
   ...buildBespokeProducts(WOMENS_SPECS),
-];
+].map((p) => {
+  const q = UNIQUE_PRODUCT_QUOTES[p.id];
+  return q
+    ? {
+        ...p,
+        quoteTitle: q.quoteTitle,
+        quoteSubtitle: q.quoteSubtitle,
+        accentColor: q.accentColor,
+      }
+    : p;
+});
 
 export const AI_PROMPT_PRESETS = [
   {

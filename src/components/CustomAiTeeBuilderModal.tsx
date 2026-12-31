@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Loader2,
@@ -99,7 +100,6 @@ export function CustomAiTeeBuilderModal({
   onClose,
   onAddCustomToBag,
 }: CustomAiTeeBuilderModalProps) {
-  const [visible, setVisible] = useState(false);
   const [side, setSide] = useState<'front' | 'back'>('back');
   const [color, setColor] = useState<GarmentColor>('obsidian');
   const [size, setSize] = useState<ShirtSize>('L');
@@ -134,28 +134,24 @@ export function CustomAiTeeBuilderModal({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!isOpen) {
-      setVisible(false);
-      return;
-    }
-    const raf = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(raf);
-  }, [isOpen]);
-
-  useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [isOpen, onClose]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isGenerating]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const activeZone = ZONE_PRESETS.find((z) => z.id === zoneId) || ZONE_PRESETS[0];
   const activeArtwork = side === 'front' ? frontArtwork : backArtwork;
@@ -398,11 +394,9 @@ export function CustomAiTeeBuilderModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-2 sm:p-5 backdrop-blur-sm transition-opacity duration-200 ${
-        visible ? 'opacity-100' : 'opacity-0'
-      }`}
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/85 p-2 sm:p-5 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -410,9 +404,7 @@ export function CustomAiTeeBuilderModal({
         aria-modal="true"
         aria-labelledby="custom-ai-builder-title"
         onClick={(e) => e.stopPropagation()}
-        className={`flex h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0E0E10] shadow-2xl transition-all duration-200 ${
-          visible ? 'scale-100 translate-y-0' : 'scale-95 translate-y-2'
-        }`}
+        className="flex h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0E0E10] shadow-2xl"
       >
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-3.5 sm:px-6">
@@ -819,6 +811,7 @@ export function CustomAiTeeBuilderModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

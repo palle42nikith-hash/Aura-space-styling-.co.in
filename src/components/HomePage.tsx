@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Box, Layers, MoveUpRight } from 'lucide-react';
+import { ArrowRight, Box, Layers, Lock, MoveUpRight } from 'lucide-react';
 import { formatINR } from '../config/pricing';
 import { HERO_ASSETS, PRODUCTS } from '../data/catalog';
 import { Product, RoutePage } from '../types';
@@ -295,6 +295,13 @@ export function HomePage({ onNavigate, onSelectProductForCloset, onQuickAdd }: H
               >
                 Track an Order
                 <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => onNavigate('admin')}
+                className="inline-flex items-center gap-2 rounded-md border border-white/10 px-4 py-3 text-xs font-medium text-[#9CA3AF] hover:border-[#D4A359] hover:text-[#D4A359] transition-colors cursor-pointer"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Admin
               </button>
             </div>
           </div>

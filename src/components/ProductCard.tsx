@@ -3,6 +3,7 @@ import { Eye } from 'lucide-react';
 import { formatINR } from '../config/pricing';
 import { renderArtworkDataUrl } from '../lib/artworkRenderer';
 import { buildFeatheredPrintFromPhoto } from '../lib/garment3d';
+import { analyzeImageAndGenerateTypography } from '../lib/imageTypographyEngine';
 import { PrintZoneBounds, Product, ShirtSize } from '../types';
 import {
   flattenGarmentCardPreview,
@@ -23,12 +24,6 @@ interface ProductCardProps {
   onAddToBag: (product: Product, size: ShirtSize) => void;
 }
 
-/**
- * Resolves the exact safe print-zone coordinates for standard blank-tee mockups.
- *  - Full-Bleed Back Print: top 18%, left 22%, width 56%, height 58%
- *  - Asymmetrical Chest Hit: top 26%, left 52%, width 20%, height 20%
- *  - Front/Back Center Print: top 22%, left 27%, width 46%, height 48%
- */
 function getPrintZoneBounds(product: Product): PrintZoneBounds {
   if (product.printPlacement === 'back' && product.layoutStyle === 'full-bleed-back') {
     return { top: '18%', left: '22%', width: '56%', height: '58%' };
@@ -48,10 +43,9 @@ export function ProductCard({
   onTryInCloset,
   onAddToBag,
 }: ProductCardProps) {
-  const [primaryFlatUrl, setPrimaryFlatUrl] = useState<string>('');
-  const [reverseFlatUrl, setReverseFlatUrl] = useState<string>('');
+  const [activeSide, setActiveSide] = useState<'front' | 'back'>(product.printPlacement);
+  const [currentFlatUrl, setCurrentFlatUrl] = useState<string>('');
   const [artworkRef, setArtworkRef] = useState<string>('');
-  const [hovered, setHovered] = useState(false);
 
   const isBackPrimary = product.printPlacement === 'back';
   const isPhotoOnly = isStudioPhotoGarment(product.garmentType, product.baseColor) && Boolean(product.heroImage);
@@ -60,15 +54,52 @@ export function ProductCard({
 
   useEffect(() => {
     let cancelled = false;
+    const isMainSide = activeSide === product.printPlacement;
+    const isLightFabric = product.baseColor === 'bone';
+
+    const analysis = analyzeImageAndGenerateTypography(
+      product.name,
+      product.motif,
+      product.category,
+      product.accentHex
+    );
+
+    const oppositeTypography = isMainSide
+      ? undefined
+      : {
+          primary: product.quoteTitle || analysis.tones.minimalist.primary,
+          secondary: product.quoteSubtitle || analysis.tones.minimalist.secondary,
+          side: activeSide,
+          accentColor: product.accentColor || analysis.dominantAccentColor,
+          isLightFabric,
+        };
+
+    // Opposite side on ANY garment (including photo-only hoodies/jackets/women's/kids bone cuts)
+    // renders the color-matched garment blank with its unique detailed wrapped quote
+    if (!isMainSide) {
+      flattenGarmentCardPreview({
+        isPhotoOnly: false,
+        baseColor: product.baseColor,
+        side: activeSide,
+        oppositeTypography,
+        maxWidth: 480,
+      }).then((flatUrl) => {
+        if (!cancelled) setCurrentFlatUrl(flatUrl);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
 
     if (isPhotoOnly && product.heroImage) {
       flattenGarmentCardPreview({
         isPhotoOnly: true,
+        baseColor: product.baseColor,
         photoSrc: product.heroImage,
-        side: product.printPlacement,
+        side: activeSide,
         maxWidth: 480,
       }).then((flatUrl) => {
-        if (!cancelled) setPrimaryFlatUrl(flatUrl);
+        if (!cancelled) setCurrentFlatUrl(flatUrl);
       });
       return () => {
         cancelled = true;
@@ -98,102 +129,77 @@ export function ProductCard({
       setArtworkRef(artUrl);
       return flattenGarmentCardPreview({
         isPhotoOnly: false,
-        side: product.printPlacement,
+        baseColor: product.baseColor,
+        side: activeSide,
         artworkDataUrl: artUrl,
         printZoneBounds: zone,
         isIsolatedGraphic: Boolean(product.isIsolatedGraphic),
         maxWidth: 480,
       }).then((flatUrl) => {
-        if (!cancelled) setPrimaryFlatUrl(flatUrl);
+        if (!cancelled) setCurrentFlatUrl(flatUrl);
       });
     });
 
     return () => {
       cancelled = true;
     };
-  }, [
-    isPhotoOnly,
-    product.heroImage,
-    product.printPlacement,
-    product.isIsolatedGraphic,
-    product.motif,
-    product.accentHex,
-    product.secondaryHex,
-    product.name,
-    product.layoutStyle,
-  ]);
-
-  // Lazily flatten the reverse hover mockup for standard tees only (jackets/hoodies/cropped cuts keep their real photo)
-  useEffect(() => {
-    if (!hovered || isPhotoOnly || reverseFlatUrl || !artworkRef) return;
-    let cancelled = false;
-    const reverseSide = isBackPrimary ? 'front' : 'back';
-    flattenGarmentCardPreview({
-      isPhotoOnly: false,
-      side: reverseSide,
-      artworkDataUrl: isBackPrimary ? artworkRef : undefined,
-      printZoneBounds: isBackPrimary
-        ? { top: '26%', left: '52%', width: '20%', height: '20%' }
-        : undefined,
-      isChestCrest: isBackPrimary,
-      maxWidth: 480,
-    }).then((flatUrl) => {
-      if (!cancelled) setReverseFlatUrl(flatUrl);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [hovered, isPhotoOnly, isBackPrimary, artworkRef, reverseFlatUrl]);
+  }, [activeSide, isPhotoOnly, product]);
 
   const metaPrefix =
     product.garmentType === 'tee' ? product.layoutLabel : garmentLabel;
 
   return (
-    <article
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#121214] transition-transform duration-200 hover:-translate-y-1"
-    >
-      {/* 1. Container: exact 4/5 obsidian showroom frame with ONE flattened low-res JPEG */}
-      <div
-        onClick={() => onOpenSubCollection(product)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onOpenSubCollection(product);
-          }
-        }}
-        className="relative aspect-[4/5] w-full cursor-pointer overflow-hidden bg-[#0A0A0A]"
-      >
+    <article className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#121214] transition-transform duration-200 hover:-translate-y-1">
+      {/* 1. Container: exact 4/5 obsidian showroom frame with pill toggle */}
+      <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#0A0A0A]">
         <ProtectedMockup className="h-full w-full">
           <div className="relative h-full w-full transition-transform duration-500 ease-out group-hover:scale-[1.03]">
-            {primaryFlatUrl ? (
+            {currentFlatUrl ? (
               <img
-                src={primaryFlatUrl}
-                alt={`${product.name} ${product.gsm} GSM ${garmentLabel}`}
+                src={currentFlatUrl}
+                alt={`${product.name} ${product.gsm} GSM ${garmentLabel} (${activeSide})`}
                 draggable={false}
-                className={`h-full w-full object-contain pointer-events-none transition-opacity duration-500 ${
-                  !isPhotoOnly && reverseFlatUrl ? 'group-hover:opacity-0' : 'opacity-100'
-                }`}
+                className="h-full w-full object-contain pointer-events-none"
               />
             ) : (
               <div className="h-full w-full bg-[#0A0A0A]" aria-hidden="true" />
             )}
-
-            {!isPhotoOnly && reverseFlatUrl && (
-              <img
-                src={reverseFlatUrl}
-                alt={`${product.name} reverse view`}
-                draggable={false}
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-0 transition-opacity duration-500 group-hover:opacity-100"
-              />
-            )}
           </div>
         </ProtectedMockup>
 
-        {/* Subtle Sub-Collection Trigger Indicator */}
+        {/* Full-card accessible click layer sitting above the z-[5] mockup shield and below z-20 controls */}
+        <button
+          type="button"
+          onClick={() => onOpenSubCollection(product)}
+          aria-label={`Open ${product.name} sub-collection (${extraVariationsCount + 1} editions)`}
+          className="absolute inset-0 z-10 cursor-pointer bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D4A359]"
+        />
+
+        {/* Visibly Rendered Front / Back Pill Toggle Button */}
+        <div className="absolute right-3 top-3 z-20 inline-flex rounded-full border border-white/20 bg-[#0A0A0A]/90 p-0.5 shadow-lg backdrop-blur-md">
+          {(['front', 'back'] as const).map((side) => {
+            const active = activeSide === side;
+            return (
+              <button
+                key={side}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveSide(side);
+                }}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#D4A359] text-[#0A0A0A]'
+                    : 'text-[#9CA3AF] hover:text-[#F4F1EA]'
+                }`}
+              >
+                {side}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Sub-Collection Trigger Indicator */}
         {extraVariationsCount > 0 && (
           <button
             type="button"
@@ -201,7 +207,7 @@ export function ProductCard({
               e.stopPropagation();
               onOpenSubCollection(product);
             }}
-            className="absolute left-3 top-3 z-10 rounded-full border border-white/15 bg-[#0A0A0A]/88 px-2.5 py-1 text-[10px] font-medium tracking-wide text-[#D4A359] backdrop-blur-xs transition-colors hover:border-[#D4A359] hover:text-[#F4F1EA] cursor-pointer"
+            className="absolute left-3 top-3 z-20 rounded-full border border-white/15 bg-[#0A0A0A]/88 px-2.5 py-1 text-[10px] font-medium tracking-wide text-[#D4A359] backdrop-blur-xs transition-colors hover:border-[#D4A359] hover:text-[#F4F1EA] cursor-pointer"
           >
             +{extraVariationsCount} Variations
           </button>
@@ -214,7 +220,7 @@ export function ProductCard({
             onQuickView(product);
           }}
           aria-label={`Quick view ${product.name}`}
-          className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-[#0A0A0A]/85 text-[#F4F1EA] opacity-0 transition-opacity group-hover:opacity-100 hover:border-[#D4A359] cursor-pointer"
+          className="absolute right-3 bottom-3 z-20 flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-[#0A0A0A]/85 text-[#F4F1EA] opacity-90 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:border-[#D4A359] cursor-pointer"
         >
           <Eye className="h-3.5 w-3.5" />
         </button>
@@ -248,10 +254,10 @@ export function ProductCard({
                 key={sz}
                 type="button"
                 onClick={() => onSelectSize(product.id, sz)}
-                className={`rounded py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`rounded-md py-1 text-center font-mono text-xs font-semibold transition-colors cursor-pointer ${
                   activeSize === sz
-                    ? 'bg-[#F4F1EA] text-[#0A0A0A]'
-                    : 'bg-[#18181C] text-[#9CA3AF] hover:text-[#F4F1EA]'
+                    ? 'bg-[#D4A359] text-[#0A0A0A]'
+                    : 'border border-white/10 bg-[#0A0A0A] text-[#9CA3AF] hover:border-white/30 hover:text-[#F4F1EA]'
                 }`}
               >
                 {sz}
@@ -259,22 +265,21 @@ export function ProductCard({
             ))}
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => onTryInCloset(product)}
-              className="rounded-md border border-white/14 py-2 text-[11px] font-medium text-[#F4F1EA] hover:border-[#D4A359] transition-colors cursor-pointer"
-            >
-              3D Closet
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddToBag(product, activeSize)}
-              className="rounded-md bg-[#F4F1EA] py-2 text-[11px] font-semibold text-[#0A0A0A] hover:bg-[#D4A359] transition-colors cursor-pointer"
-            >
-              Add to Bag
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => onAddToBag(product, activeSize)}
+            className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg bg-white/10 px-4 py-2.5 text-xs font-bold text-[#F4F1EA] transition-colors hover:bg-[#D4A359] hover:text-[#0A0A0A] cursor-pointer"
+          >
+            Add to Bag · {formatINR(product.price)}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onTryInCloset(product)}
+            className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#0A0A0A] px-3 py-2 text-[11px] font-medium text-[#D4D4D8] transition-colors hover:border-[#D4A359] hover:text-[#F4F1EA] cursor-pointer"
+          >
+            Try in 3D Closet
+          </button>
         </div>
       </div>
     </article>

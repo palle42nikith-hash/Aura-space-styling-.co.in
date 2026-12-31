@@ -1,4 +1,5 @@
 import React from 'react';
+import { drawOppositeTypographyOnCanvas } from '../lib/imageTypographyEngine';
 
 interface ProtectedMockupProps {
   children: React.ReactNode;
@@ -188,6 +189,16 @@ export interface FlattenGarmentPreviewOptions {
   isChestCrest?: boolean;
   /** Maximum output width in px (low-res anti-theft preview) */
   maxWidth?: number;
+  /** Opposite-side generated typography */
+  oppositeTypography?: {
+    primary: string;
+    secondary: string;
+    side: 'front' | 'back';
+    accentColor: string;
+    isLightFabric?: boolean;
+  };
+  /** Optional base garment color token ('obsidian' | 'charcoal' | 'bone' | 'olive' | 'navy') */
+  baseColor?: string;
 }
 
 /**
@@ -206,6 +217,7 @@ export function flattenGarmentCardPreview(opts: FlattenGarmentPreviewOptions): P
   const cacheKey = [
     opts.isPhotoOnly ? 'photo' : 'tee',
     opts.side,
+    opts.baseColor || 'obsidian',
     opts.photoSrc || '',
     artKey,
     zoneKey,
@@ -213,6 +225,9 @@ export function flattenGarmentCardPreview(opts: FlattenGarmentPreviewOptions): P
     opts.tintFilter || '',
     opts.isChestCrest ? 'crest' : 'main',
     String(maxWidth),
+    opts.oppositeTypography
+      ? `${opts.oppositeTypography.side}:${opts.oppositeTypography.accentColor}:${opts.oppositeTypography.primary}:${opts.oppositeTypography.secondary}:${opts.oppositeTypography.isLightFabric ? 'L' : 'D'}`
+      : 'no-typo',
   ].join('|');
 
   const cached = FLATTEN_CACHE.get(cacheKey);
@@ -245,7 +260,7 @@ export function flattenGarmentCardPreview(opts: FlattenGarmentPreviewOptions): P
       ctx.drawImage(img, dx + (dw - rw) / 2, dy + (dh - rh) / 2, rw, rh);
     };
 
-    if (opts.isPhotoOnly && opts.photoSrc) {
+    if (opts.isPhotoOnly && opts.photoSrc && !opts.oppositeTypography) {
       const photo = await loadImageSafe(opts.photoSrc);
       if (!photo) return '';
       if (opts.tintFilter && opts.tintFilter !== 'none') {
@@ -256,7 +271,7 @@ export function flattenGarmentCardPreview(opts: FlattenGarmentPreviewOptions): P
       return canvas.toDataURL('image/jpeg', 0.78);
     }
 
-    // Standard heavyweight blank tee base + screen-blended graphic overlay
+    // Standard heavyweight blank tee base + screen-blended graphic overlay (or opposite-side quote view)
     const blankSrc =
       opts.side === 'back' ? '/assets/blank-tee-back.png' : '/assets/blank-tee-front.png';
     const [blankImg, artImg] = await Promise.all([
@@ -264,8 +279,56 @@ export function flattenGarmentCardPreview(opts: FlattenGarmentPreviewOptions): P
       opts.artworkDataUrl ? loadImageSafe(opts.artworkDataUrl) : Promise.resolve(null),
     ]);
 
+    const isLight = Boolean(
+      opts.oppositeTypography?.isLightFabric || opts.baseColor === 'bone'
+    );
+
     if (blankImg) {
-      drawContain(blankImg, 0, 0, outW, outH);
+      if (opts.baseColor === 'bone') {
+        // Clean off-white cotton garment silhouette keeping subtle fold shading
+        ctx.save();
+        ctx.filter = 'invert(0.86) brightness(1.06) contrast(0.92)';
+        drawContain(blankImg, 0, 0, outW, outH);
+        ctx.restore();
+        // Paint studio backdrop back to dark obsidian outside bright shirt edges softly via vignette
+        ctx.fillStyle = '#0A0A0A';
+        const frameGrad = ctx.createRadialGradient(
+          outW / 2,
+          outH / 2,
+          outW * 0.42,
+          outW / 2,
+          outH / 2,
+          outW * 0.85
+        );
+        frameGrad.addColorStop(0, 'rgba(10,10,10,0)');
+        frameGrad.addColorStop(1, 'rgba(10,10,10,0.92)');
+        ctx.fillStyle = frameGrad;
+        ctx.fillRect(0, 0, outW, outH);
+      } else {
+        ctx.save();
+        if (opts.baseColor === 'charcoal') {
+          ctx.filter = 'brightness(1.18) contrast(0.96)';
+        } else if (opts.baseColor === 'navy') {
+          ctx.filter = 'sepia(0.35) hue-rotate(185deg) saturate(1.6) brightness(0.95)';
+        } else if (opts.baseColor === 'olive') {
+          ctx.filter = 'sepia(0.45) hue-rotate(48deg) saturate(1.1) brightness(1.05)';
+        }
+        drawContain(blankImg, 0, 0, outW, outH);
+        ctx.restore();
+      }
+    }
+
+    if (opts.oppositeTypography) {
+      drawOppositeTypographyOnCanvas(
+        ctx,
+        outW,
+        outH,
+        opts.oppositeTypography.side,
+        opts.oppositeTypography.primary,
+        opts.oppositeTypography.secondary,
+        opts.oppositeTypography.accentColor,
+        isLight
+      );
     }
 
     if (artImg) {

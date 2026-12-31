@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AdminDashboard } from './components/AdminDashboard';
 import { AdminOrdersPage } from './components/AdminOrdersPage';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
@@ -35,14 +36,17 @@ const VALID_PAGES: RoutePage[] = [
   'story',
   'track',
   'admin-orders',
+  'admin',
 ];
 
 function getPageFromHash(): RoutePage {
   if (typeof window === 'undefined') return 'home';
   const hashRaw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (hashRaw === 'admin') return 'admin';
   if (hashRaw === 'admin/orders' || hashRaw === 'admin-orders') return 'admin-orders';
   if (hashRaw && VALID_PAGES.includes(hashRaw as RoutePage)) return hashRaw as RoutePage;
   const pathRaw = window.location.pathname.replace(/^\/+|\/+$/g, '').trim();
+  if (pathRaw === 'admin') return 'admin';
   if (pathRaw === 'admin/orders' || pathRaw === 'admin-orders') return 'admin-orders';
   return VALID_PAGES.includes(pathRaw as RoutePage) ? (pathRaw as RoutePage) : 'home';
 }
@@ -139,6 +143,8 @@ export default function App() {
     setCurrentPage(page);
     if (page === 'custom-lab') {
       window.history.pushState(null, '', '/custom-lab');
+    } else if (page === 'admin') {
+      window.history.pushState(null, '', '/admin');
     } else if (page === 'admin-orders') {
       window.history.pushState(null, '', '/#/admin/orders');
     } else {
@@ -478,10 +484,11 @@ export default function App() {
         )}
 
         {currentPage === 'admin-orders' && <AdminOrdersPage />}
+        {currentPage === 'admin' && <AdminDashboard onNavigate={navigate} />}
       </main>
 
       {/* Clean luxury footer (hidden during full-viewport 3D Closet immersion) */}
-      {currentPage !== 'closet' && (
+      {currentPage !== 'closet' && currentPage !== 'admin' && (
         <footer className="border-t border-white/10 bg-[#0A0A0A] px-5 py-12 sm:px-8 lg:px-12">
           <div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-8 md:flex-row md:items-end">
             <div>
@@ -512,14 +519,20 @@ export default function App() {
               <button onClick={() => navigate('track')} className="hover:text-[#F4F1EA] cursor-pointer">
                 Track Order
               </button>
-              <button onClick={() => navigate('admin-orders')} className="hover:text-[#D4A359] cursor-pointer">
+            </div>
+          </div>
+          <div className="mx-auto mt-8 max-w-[1440px] border-t border-white/8 pt-6 text-[11px] text-[#52525B] flex flex-wrap items-center justify-between gap-2">
+            <span>© {new Date().getFullYear()} AURA SPACE. All rights reserved.</span>
+            <div className="flex items-center gap-4">
+              <span>Editable INR pricing configured in src/config/pricing.ts</span>
+              <button
+                type="button"
+                onClick={() => navigate('admin')}
+                className="text-[#52525B] hover:text-[#D4A359] transition-colors cursor-pointer"
+              >
                 Admin
               </button>
             </div>
-          </div>
-          <div className="mx-auto mt-8 max-w-[1440px] border-t border-white/8 pt-6 text-[11px] text-[#52525B] flex flex-wrap justify-between gap-2">
-            <span>© {new Date().getFullYear()} AURA SPACE. All rights reserved.</span>
-            <span>Editable INR pricing configured in src/config/pricing.ts</span>
           </div>
         </footer>
       )}

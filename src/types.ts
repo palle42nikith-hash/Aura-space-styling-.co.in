@@ -6,7 +6,8 @@ export type RoutePage =
   | 'custom-lab'
   | 'story'
   | 'track'
-  | 'admin-orders';
+  | 'admin-orders'
+  | 'admin';
 
 export type StoreTab = 'mens' | 'kids' | 'womens' | 'custom';
 export type GarmentType =
@@ -119,6 +120,9 @@ export interface Product {
   description: string;
   fabricNotes: string;
   featured?: boolean;
+  quoteTitle?: string;
+  quoteSubtitle?: string;
+  accentColor?: string;
   variations: ProductVariation[];
 }
 

@@ -49,6 +49,10 @@ import {
 import { PRODUCTS } from '../data/catalog';
 import { renderArtworkDataUrl } from '../lib/artworkRenderer';
 import { buildFeatheredPrintFromPhoto } from '../lib/garment3d';
+import {
+  analyzeImageAndGenerateTypography,
+  drawOppositeTypographyOnCanvas,
+} from '../lib/imageTypographyEngine';
 import { CelebrationDesignSummary, CelebrationModal } from './CelebrationModal';
 import { flattenLowResMockup } from './ProtectedMockup';
 
@@ -356,6 +360,10 @@ export function TwoModeCustomizer({
   // Shared synced state across BOTH modes
   const [activeZone, setActiveZone] = useState<ZoneId>('front');
   const [colorId, setColorId] = useState<string>('black');
+  const swatch = useMemo(
+    () => CURATED_SWATCHES.find((s) => s.id === colorId) || CURATED_SWATCHES[0],
+    [colorId]
+  );
   const [gsm, setGsm] = useState<number>(240);
   const [size, setSize] = useState<CustomSize>('L');
   const [finishId, setFinishId] = useState<FinishId>('screen-print');
@@ -382,6 +390,35 @@ export function TwoModeCustomizer({
   const [fontStyle, setFontStyle] = useState<FontStyleId>('retro-arch');
   const [textColor, setTextColor] = useState('#F4F1EA');
   const [curveValue, setCurveValue] = useState(28);
+
+  // Copy Engine & Opposite-Side Typography
+  const [copyToneIndex, setCopyToneIndex] = useState<number>(0);
+  const analysis = useMemo(() => {
+    const safeAccent = swatch.isDarkBase ? '#D4A359' : '#18181B';
+    return analyzeImageAndGenerateTypography(
+      `${designTitle} ${aiPrompt}`,
+      ageGroup === 'kids' ? 'kids' : undefined,
+      undefined,
+      safeAccent
+    );
+  }, [designTitle, aiPrompt, ageGroup, swatch.isDarkBase]);
+  const currentToneObj = useMemo(() => {
+    if (copyToneIndex === 1) return { name: 'Dominant Statement', ...analysis.tones.dominant };
+    if (copyToneIndex === 2) return { name: 'Technical Spec / Verse', ...analysis.tones.technical };
+    return { name: 'Minimalist Editorial', ...analysis.tones.minimalist };
+  }, [copyToneIndex, analysis]);
+
+  const [oppositeTitleText, setOppositeTitleText] = useState<string>(currentToneObj.primary);
+  const [oppositeSubtitleText, setOppositeSubtitleText] = useState<string>(currentToneObj.secondary);
+
+  useEffect(() => {
+    setOppositeTitleText(currentToneObj.primary);
+    setOppositeSubtitleText(currentToneObj.secondary);
+  }, [currentToneObj]);
+
+  const handleRegenerateCopy = () => {
+    setCopyToneIndex((prev) => (prev + 1) % 3);
+  };
 
   // Tool processing state
   const [toolBusy, setToolBusy] = useState<'bg' | 'upscale' | null>(null);
@@ -412,10 +449,6 @@ export function TwoModeCustomizer({
   const [pendingPayload, setPendingPayload] = useState<CustomDesignPayload | null>(null);
   const [downloadCompositeUrl, setDownloadCompositeUrl] = useState<string>('');
 
-  const swatch = useMemo(
-    () => CURATED_SWATCHES.find((s) => s.id === colorId) || CURATED_SWATCHES[0],
-    [colorId]
-  );
   const zoneMeta = useMemo(
     () => ZONES.find((z) => z.id === activeZone) || ZONES[0],
     [activeZone]
@@ -715,11 +748,42 @@ export function TwoModeCustomizer({
         }
         ctx.restore();
       }
+
+      // Automatically render the paired detailed opposite-side quote inside the Safe Print Zone
+      // when viewing the empty side (Front or Back) and the opposite side carries artwork/layers
+      const hasVisibleOnThisZone = list.some((l) => l.visible);
+      const otherSide: ZoneId | null = zId === 'front' ? 'back' : zId === 'back' ? 'front' : null;
+      const otherHasVisible = otherSide ? zoneLayers[otherSide].some((l) => l.visible) : false;
+      if (otherSide && !hasVisibleOnThisZone && otherHasVisible && oppositeTitleText.trim()) {
+        drawOppositeTypographyOnCanvas(
+          ctx,
+          STAGE_W,
+          STAGE_H,
+          zId as 'front' | 'back',
+          oppositeTitleText,
+          oppositeSubtitleText,
+          analysis.dominantAccentColor,
+          !swatch.isDarkBase
+        );
+      }
       ctx.restore();
 
       ctx.restore();
     },
-    [zoneLayers, blankFrontUrl, blankBackUrl, loadCachedImg, swatch.hex, finishId, selectedLayerId, activeZone]
+    [
+      zoneLayers,
+      blankFrontUrl,
+      blankBackUrl,
+      loadCachedImg,
+      swatch.hex,
+      swatch.isDarkBase,
+      finishId,
+      selectedLayerId,
+      activeZone,
+      oppositeTitleText,
+      oppositeSubtitleText,
+      analysis.dominantAccentColor,
+    ]
   );
 
   // Redraw main stage whenever any synced state changes
@@ -1905,6 +1969,47 @@ export function TwoModeCustomizer({
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  {/* Opposite-Side Typography & Vision Copy Engine */}
+                  <div className="mt-4 rounded-xl border border-white/12 bg-[#0A0A0A] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="font-display text-xs font-bold text-[#F4F1EA]">
+                          Opposite-Side Typography Engine
+                        </h4>
+                        <p className="text-[10px] text-[#9CA3AF]">
+                          Tone: {currentToneObj.name}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRegenerateCopy}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#D4A359]/40 bg-[#D4A359]/10 px-2 py-1 text-[10px] font-semibold text-[#D4A359] hover:bg-[#D4A359]/20 cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" /> Regenerate Copy
+                      </button>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-[#9CA3AF]">Quote Title (Main Statement)</label>
+                      <input
+                        type="text"
+                        value={oppositeTitleText}
+                        onChange={(e) => setOppositeTitleText(e.target.value)}
+                        placeholder="Bold uppercase primary statement..."
+                        className="w-full rounded-md border border-white/12 bg-[#121214] px-2.5 py-1.5 font-mono text-[11px] text-[#F4F1EA] focus:border-[#D4A359] focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-[#9CA3AF]">Subtitle / Spec Line</label>
+                      <input
+                        type="text"
+                        value={oppositeSubtitleText}
+                        onChange={(e) => setOppositeSubtitleText(e.target.value)}
+                        placeholder="Subtext / spec line..."
+                        className="w-full rounded-md border border-white/12 bg-[#121214] px-2.5 py-1.5 font-mono text-[11px] text-[#F4F1EA] focus:border-[#D4A359] focus:outline-none"
+                      />
                     </div>
                   </div>
                 </div>
