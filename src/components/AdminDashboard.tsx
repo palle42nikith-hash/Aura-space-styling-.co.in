@@ -105,29 +105,35 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     }
   });
 
-  // Orders state (merges saved admin overrides, recent checkout orders, and seeded orders without dropping Sohan Goud's 10-tee order)
+  // Orders state (merges saved admin overrides, recent checkout orders, and Sohan Goud's seeded order)
   const [orders, setOrders] = useState<OrderRecord[]>(() => {
+    const removedIds = new Set(['AS-88291', 'AS-88292']);
     const byId = new Map<string, OrderRecord>();
     try {
       const adminRaw = localStorage.getItem(ADMIN_ORDERS_STORAGE);
       if (adminRaw) {
         const parsed = JSON.parse(adminRaw) as OrderRecord[];
         if (Array.isArray(parsed)) {
-          parsed.forEach((o) => o?.orderId && byId.set(o.orderId, o));
+          parsed.forEach((o) => {
+            if (o?.orderId && !removedIds.has(o.orderId)) byId.set(o.orderId, o);
+          });
         }
       }
       const customerRaw = localStorage.getItem('aura_space_orders_v1');
       if (customerRaw) {
         const parsed = JSON.parse(customerRaw) as OrderRecord[];
         if (Array.isArray(parsed)) {
-          parsed.forEach((o) => o?.orderId && !byId.has(o.orderId) && byId.set(o.orderId, o));
+          parsed.forEach((o) => {
+            if (o?.orderId && !removedIds.has(o.orderId) && !byId.has(o.orderId)) {
+              byId.set(o.orderId, o);
+            }
+          });
         }
       }
     } catch {}
     SEED_ADMIN_ORDERS.forEach((seed) => {
-      if (!byId.has(seed.orderId)) {
-        byId.set(seed.orderId, seed);
-      }
+      const cached = byId.get(seed.orderId);
+      byId.set(seed.orderId, cached ? { ...seed, status: cached.status } : seed);
     });
     return Array.from(byId.values());
   });

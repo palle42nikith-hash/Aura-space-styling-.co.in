@@ -72,6 +72,19 @@ const CAR_TEE_COST_MAP: Record<string, { blankCost: number; printCost: number }>
   'ii-car-10': { blankCost: 375, printCost: 295 }, // 240 GSM Obsidian · Front Retro '87 + back quote
 };
 
+const CAR_TEE_SIZE_MAP: Record<string, 'S' | 'M' | 'L'> = {
+  'ii-car-01': 'L',
+  'ii-car-02': 'M',
+  'ii-car-03': 'S',
+  'ii-car-04': 'L',
+  'ii-car-05': 'M',
+  'ii-car-06': 'S',
+  'ii-car-07': 'L',
+  'ii-car-08': 'M',
+  'ii-car-09': 'S',
+  'ii-car-10': 'M',
+};
+
 const TEN_CAR_TEES = PRODUCTS.filter(
   (p) => p.audience === 'mens' && p.category === 'cars' && p.garmentType === 'tee'
 ).slice(0, 10);
@@ -83,7 +96,7 @@ const SOHAN_GOUD_ITEMS: CustomerOrderItem[] = TEN_CAR_TEES.map((product) => {
     sku: product.sku,
     name: product.name,
     subtitle: `${product.sku} · ${product.gsm} GSM · ${product.printPlacement === 'back' ? 'Back Art + Front Quote' : 'Front Art + Back Quote'}`,
-    size: 'L',
+    size: CAR_TEE_SIZE_MAP[product.id] || 'M',
     color: colorLabel,
     gsm: product.gsm,
     garmentType: 'tee',
@@ -126,88 +139,4 @@ export const SOHAN_GOUD_ORDER: OrderRecord = {
   items: SOHAN_GOUD_ITEMS,
 };
 
-export const SEED_ADMIN_ORDERS: OrderRecord[] = [
-  SOHAN_GOUD_ORDER,
-  {
-    orderId: 'AS-88291',
-    awbNumber: 'AWB-99382104',
-    createdAt: '2026-12-30 14:22',
-    customerName: 'Aarav Sharma',
-    email: 'aarav@example.com',
-    phone: '+91 98765 43210',
-    address: '42 Marine Drive, Colaba',
-    city: 'Mumbai',
-    state: 'Maharashtra',
-    pincode: '400001',
-    paymentMethod: 'upi',
-    paymentReference: 'UPI-REF-8839201',
-    paymentVerified: true,
-    status: 'In Print Lab',
-    subtotal: 2499,
-    shippingFee: 0,
-    codFee: 0,
-    gstAmount: 125,
-    total: 2624,
-    blankCostTotal: 430,
-    printCostTotal: 320,
-    productionCostTotal: 750,
-    items: [
-      {
-        sku: 'EE-MYT-01',
-        name: 'Bhagavad Gita — Cosmic Duty Tee',
-        subtitle: 'Front Graphic · 260 GSM',
-        size: 'L',
-        color: 'Obsidian Black',
-        gsm: 260,
-        garmentType: 'tee',
-        unitPrice: 2499,
-        quantity: 1,
-        printPlacement: 'front',
-        blankCost: 430,
-        printCost: 320,
-        unitCostTotal: 750,
-      },
-    ],
-  },
-  {
-    orderId: 'AS-88292',
-    awbNumber: 'AWB-99382105',
-    createdAt: '2026-12-30 16:45',
-    customerName: 'Rohan Mehta',
-    email: 'rohan@example.com',
-    phone: '+91 91234 56789',
-    address: '7th Avenue, Indiranagar',
-    city: 'Bengaluru',
-    state: 'Karnataka',
-    pincode: '560038',
-    paymentMethod: 'card',
-    paymentReference: 'CARD-TXN-49201',
-    paymentVerified: true,
-    status: 'Confirmed',
-    subtotal: 2899,
-    shippingFee: 0,
-    codFee: 0,
-    gstAmount: 145,
-    total: 3044,
-    blankCostTotal: 450,
-    printCostTotal: 380,
-    productionCostTotal: 830,
-    items: [
-      {
-        sku: 'M-HD-02',
-        name: 'JDM Skyline R34 — Midnight Drift Hoodie',
-        subtitle: 'Back Graphic · 380 GSM',
-        size: 'XL',
-        color: 'Vintage Charcoal',
-        gsm: 380,
-        garmentType: 'hoodie',
-        unitPrice: 2899,
-        quantity: 1,
-        printPlacement: 'back',
-        blankCost: 450,
-        printCost: 380,
-        unitCostTotal: 830,
-      },
-    ],
-  },
-];
+export const SEED_ADMIN_ORDERS: OrderRecord[] = [SOHAN_GOUD_ORDER];
