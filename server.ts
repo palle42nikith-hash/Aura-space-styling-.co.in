@@ -438,6 +438,44 @@ if (!ordersStore.has('AS-2026-8412')) {
   });
 }
 
+if (!ordersStore.has('AS-2026-9010')) {
+  ordersStore.set('AS-2026-9010', {
+    orderId: 'AS-2026-9010',
+    awbNumber: 'SR-IN-901044821',
+    createdAt: '2026-12-31T02:15:00.000Z',
+    customerName: 'Sohan Goud',
+    email: '',
+    phone: '961805255',
+    address: 'Sai Krupa Residency, Street No. 6, Habsiguda',
+    city: 'Hyderabad',
+    state: 'Telangana',
+    pincode: '500007',
+    paymentMethod: 'upi',
+    paymentReference: 'PAID-UPI-SOHAN-9010',
+    paymentVerified: true,
+    status: 'In Print Lab',
+    subtotal: 18990,
+    shippingFee: 0,
+    codFee: 0,
+    gstAmount: 950,
+    total: 19940,
+    hasCustomItems: false,
+    items: [
+      { name: "Twin-Turbo '90s JDM Coupe", subtitle: 'AS-01-C01 · 260 GSM · Back Art + Front Quote', size: 'L', quantity: 1, gsm: 260, garmentType: 'tee', unitPrice: 1899, color: 'Obsidian Black', printPlacement: 'back', isCustom: false, previewUrl: '' },
+      { name: "Classic '69 Muscle", subtitle: 'AS-01-C02 · 240 GSM · Front Art + Back Quote', size: 'L', quantity: 1, gsm: 240, garmentType: 'tee', unitPrice: 1899, color: 'Obsidian Black', printPlacement: 'front', isCustom: false, previewUrl: '' },
+      { name: 'Bavaria Drift Coupe', subtitle: 'AS-01-C03 · 240 GSM · Front Art + Back Quote', size: 'L', quantity: 1, gsm: 240, garmentType: 'tee', unitPrice: 1899, color: 'Vintage Charcoal', printPlacement: 'front', isCustom: false, previewUrl: '' },
+      { name: 'V12 Midnight Wedge', subtitle: 'AS-01-C04 · 260 GSM · Back Art + Front Quote', size: 'L', quantity: 1, gsm: 260, garmentType: 'tee', unitPrice: 1899, color: 'Obsidian Black', printPlacement: 'back', isCustom: false, previewUrl: '' },
+      { name: 'Swedish Hypercar', subtitle: 'AS-01-C05 · 260 GSM · Back Art + Front Quote', size: 'L', quantity: 1, gsm: 260, garmentType: 'tee', unitPrice: 1899, color: 'Obsidian Black', printPlacement: 'back', isCustom: false, previewUrl: '' },
+      { name: 'Rugged Armored SUV', subtitle: 'AS-01-C06 · 240 GSM · Front Art + Back Quote', size: 'L', quantity: 1, gsm: 240, garmentType: 'tee', unitPrice: 1899, color: 'Vintage Charcoal', printPlacement: 'front', isCustom: false, previewUrl: '' },
+      { name: 'Midnight Godzilla Quad-Taillights', subtitle: 'AS-01-C07 · 260 GSM · Back Art + Front Quote', size: 'L', quantity: 1, gsm: 260, garmentType: 'tee', unitPrice: 1899, color: 'Obsidian Black', printPlacement: 'back', isCustom: false, previewUrl: '' },
+      { name: 'Flat-Six GT Wing', subtitle: 'AS-01-C08 · 240 GSM · Front Art + Back Quote', size: 'L', quantity: 1, gsm: 240, garmentType: 'tee', unitPrice: 1899, color: 'Off-White', printPlacement: 'front', isCustom: false, previewUrl: '' },
+      { name: 'Quad Central Exhaust', subtitle: 'AS-01-C09 · 240 GSM · Back Art + Front Quote', size: 'L', quantity: 1, gsm: 240, garmentType: 'tee', unitPrice: 1899, color: 'Obsidian Black', printPlacement: 'back', isCustom: false, previewUrl: '' },
+      { name: "Retro '87 Wedge", subtitle: "AS-01-C10 · 240 GSM · Front Art + Back Quote", size: 'L', quantity: 1, gsm: 240, garmentType: 'tee', unitPrice: 1899, color: 'Obsidian Black', printPlacement: 'front', isCustom: false, previewUrl: '' },
+    ],
+    privatePrintAssets: [],
+  });
+}
+
 const app = express();
 app.use(express.json({ limit: '25mb' }));
 

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   ChevronDown,
@@ -56,54 +57,7 @@ function formatExpiry(value: string): string {
   return digits;
 }
 
-/** Deterministic SVG UPI QR matrix preview */
-function UpiQrSvg({ payload }: { payload: string }) {
-  const cells = useMemo(() => {
-    const size = 21;
-    let hash = 2166136261;
-    for (let i = 0; i < payload.length; i++) {
-      hash ^= payload.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-    const grid: boolean[][] = Array.from({ length: size }, () => Array(size).fill(false));
-
-    const drawFinder = (r0: number, c0: number) => {
-      for (let r = 0; r < 7; r++) {
-        for (let c = 0; c < 7; c++) {
-          const border = r === 0 || r === 6 || c === 0 || c === 6;
-          const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          grid[r0 + r][c0 + c] = border || inner;
-        }
-      }
-    };
-    drawFinder(0, 0);
-    drawFinder(0, size - 7);
-    drawFinder(size - 7, 0);
-
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
-        const inFinder =
-          (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
-        if (inFinder) continue;
-        const seed = (r * 31 + c * 17 + Math.abs(hash)) >>> 0;
-        grid[r][c] = (seed ^ (seed >> 3)) % 2 === 0;
-      }
-    }
-    return grid;
-  }, [payload]);
-
-  return (
-    <div className="inline-block rounded-lg bg-[#F4F1EA] p-3">
-      <svg viewBox="0 0 21 21" className="h-32 w-32" aria-label="Dynamic UPI QR code">
-        {cells.map((row, r) =>
-          row.map((on, c) =>
-            on ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#0A0A0A" /> : null
-          )
-        )}
-      </svg>
-    </div>
-  );
-}
+const MERCHANT_UPI_QR_SRC = '/assets/aistudio/Screenshot_20261231-160311-display-0.png_6dca06f0.png';
 
 export function CheckoutModal({
   isOpen,
@@ -124,6 +78,8 @@ export function CheckoutModal({
   const [upiApp, setUpiApp] = useState<UpiApp>('gpay');
   const [upiId, setUpiId] = useState('');
   const [showQr, setShowQr] = useState(true);
+  const [utrReference, setUtrReference] = useState('');
+  const [qrPaidConfirmed, setQrPaidConfirmed] = useState(false);
 
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
@@ -137,7 +93,7 @@ export function CheckoutModal({
   const [error, setError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const shippingFee =
@@ -161,9 +117,15 @@ export function CheckoutModal({
       return;
     }
 
-    if (paymentMethod === 'upi' && upiApp === 'manual' && !upiId.includes('@')) {
-      setError('Please enter a valid UPI ID (for example: name@okhdfcbank).');
-      return;
+    if (paymentMethod === 'upi') {
+      if (upiApp === 'manual' && !upiId.includes('@')) {
+        setError('Please enter a valid UPI ID (for example: name@okhdfcbank).');
+        return;
+      }
+      if (!qrPaidConfirmed && utrReference.trim().length < 6) {
+        setError('Please scan and pay using the transaction QR code above, then check the payment confirmation box or enter your UPI Transaction / UTR ID.');
+        return;
+      }
     }
 
     if (paymentMethod === 'card') {
@@ -218,11 +180,19 @@ export function CheckoutModal({
       if (!verifyRes.ok) throw new Error(verifyData.error || 'Payment verification failed.');
 
       const order = verifyData.order as OrderRecord;
+      const recordedPaymentRef =
+        paymentMethod === 'upi' && utrReference.trim()
+          ? utrReference.trim()
+          : order.paymentReference;
+      const finalOrder: OrderRecord = {
+        ...order,
+        paymentReference: recordedPaymentRef,
+      };
       // Mirror sanitized order record (ZERO printFileUrl) to Firestore
       void saveSanitizedOrderToFirestore({
-        orderId: order.orderId,
-        awbNumber: order.awbNumber,
-        createdAt: order.createdAt,
+        orderId: finalOrder.orderId,
+        awbNumber: finalOrder.awbNumber,
+        createdAt: finalOrder.createdAt,
         customerName,
         email,
         phone,
@@ -230,19 +200,19 @@ export function CheckoutModal({
         city,
         state: stateName,
         pincode,
-        paymentMethod: order.paymentMethod,
-        paymentReference: order.paymentReference,
-        paymentVerified: order.paymentVerified,
-        status: order.status,
-        subtotal: order.subtotal,
-        shippingFee: order.shippingFee,
-        codFee: order.codFee,
-        gstAmount: order.gstAmount,
-        total: order.total,
-        items: order.items,
+        paymentMethod: finalOrder.paymentMethod,
+        paymentReference: finalOrder.paymentReference,
+        paymentVerified: finalOrder.paymentVerified,
+        status: finalOrder.status,
+        subtotal: finalOrder.subtotal,
+        shippingFee: finalOrder.shippingFee,
+        codFee: finalOrder.codFee,
+        gstAmount: finalOrder.gstAmount,
+        total: finalOrder.total,
+        items: finalOrder.items,
       });
-      setConfirmedOrder(order);
-      onOrderConfirmed(order);
+      setConfirmedOrder(finalOrder);
+      onOrderConfirmed(finalOrder);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Checkout error occurred.');
     } finally {
@@ -250,9 +220,9 @@ export function CheckoutModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/82 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/82 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -531,18 +501,56 @@ export function CheckoutModal({
                         </div>
 
                         {showQr && (
-                          <div className="flex flex-col items-center gap-3 rounded-md border border-white/8 bg-[#0A0A0A] p-4 sm:flex-row">
-                            <UpiQrSvg
-                              payload={`upi://pay?pa=auraspace@icici&pn=AURA%20SPACE&am=${grandTotal}&cu=INR`}
-                            />
-                            <div className="text-center sm:text-left text-xs space-y-1">
-                              <p className="font-semibold text-[#F4F1EA]">Scan with any UPI App</p>
-                              <p className="text-[#9CA3AF]">
-                                GPay, PhonePe, Paytm, BHIM or CRED
-                              </p>
-                              <p className="font-mono text-[#D4A359]">
-                                Amount: {formatINR(grandTotal)}
-                              </p>
+                          <div className="space-y-3 rounded-lg border border-[#D4A359]/30 bg-[#0A0A0A] p-4">
+                            <div className="flex flex-col items-center gap-4 sm:flex-row">
+                              <div className="shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#121214] p-1.5 shadow-lg">
+                                <img
+                                  src={MERCHANT_UPI_QR_SRC}
+                                  alt="AURA SPACE Official UPI Transaction QR Code"
+                                  className="h-44 w-44 rounded-lg object-cover"
+                                />
+                              </div>
+                              <div className="text-center sm:text-left text-xs space-y-1.5">
+                                <span className="inline-block rounded-full bg-[#D4A359]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#D4A359] uppercase">
+                                  Official Transaction QR
+                                </span>
+                                <p className="font-semibold text-[#F4F1EA]">
+                                  Scan &amp; Pay to This QR Code
+                                </p>
+                                <p className="text-[#9CA3AF]">
+                                  Customers must complete payment to this official QR via Google Pay, PhonePe, Paytm, BHIM, or any UPI app.
+                                </p>
+                                <p className="font-mono text-sm font-bold text-[#D4A359]">
+                                  Payable Amount: {formatINR(grandTotal)}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2 border-t border-white/10 pt-3">
+                              <input
+                                value={utrReference}
+                                onChange={(e) => {
+                                  setUtrReference(e.target.value);
+                                  if (error) setError('');
+                                }}
+                                placeholder="Enter UPI Transaction ID / 12-digit UTR after paying (recommended)"
+                                className="w-full rounded-md border border-white/12 bg-[#121214] px-3 py-2 font-mono text-xs text-[#F4F1EA] placeholder:text-[#71717A] focus:border-[#D4A359] focus:outline-none"
+                              />
+                              <label className="flex items-start gap-2 text-[11px] text-[#D4D4D8] cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={qrPaidConfirmed}
+                                  onChange={(e) => {
+                                    setQrPaidConfirmed(e.target.checked);
+                                    if (error) setError('');
+                                  }}
+                                  className="mt-0.5 h-3.5 w-3.5 rounded border-white/25 accent-[#D4A359] cursor-pointer"
+                                />
+                                <span>
+                                  I have scanned the transaction QR code above and paid{' '}
+                                  <strong className="text-[#D4A359]">{formatINR(grandTotal)}</strong>.
+                                </span>
+                              </label>
                             </div>
                           </div>
                         )}
@@ -769,6 +777,7 @@ export function CheckoutModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

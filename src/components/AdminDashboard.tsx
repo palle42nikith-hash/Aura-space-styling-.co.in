@@ -3,6 +3,8 @@ import {
   Activity,
   Box,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Download,
   Edit3,
@@ -24,6 +26,13 @@ import {
   Wand2,
 } from 'lucide-react';
 import { formatINR } from '../config/pricing';
+import {
+  BLANK_COST_RANGE,
+  getItemProductionCosts,
+  getOrderProductionSummary,
+  PRINT_COST_RANGE,
+  SEED_ADMIN_ORDERS,
+} from '../data/adminOrdersSeed';
 import { PRODUCTS } from '../data/catalog';
 import { OrderRecord, Product, ProductVariation, RoutePage } from '../types';
 
@@ -56,6 +65,7 @@ interface AiPromptTemplate {
 }
 
 const ADMIN_ACCOUNTS_STORAGE = 'aura_space_admin_accounts_v1';
+const ADMIN_ORDERS_STORAGE = 'aura_space_admin_orders_v1';
 const AUDIT_LOG_STORAGE = 'aura_space_audit_logs_v1';
 const CATALOG_STORAGE = 'aura_space_catalog_override_v1';
 const AI_TEMPLATES_STORAGE = 'aura_space_ai_templates_v1';
@@ -95,81 +105,36 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     }
   });
 
-  // Orders state
+  // Orders state (merges saved admin overrides, recent checkout orders, and seeded orders without dropping Sohan Goud's 10-tee order)
   const [orders, setOrders] = useState<OrderRecord[]>(() => {
+    const byId = new Map<string, OrderRecord>();
     try {
-      const raw = localStorage.getItem('aura_space_orders_v1');
-      if (raw) return JSON.parse(raw);
+      const adminRaw = localStorage.getItem(ADMIN_ORDERS_STORAGE);
+      if (adminRaw) {
+        const parsed = JSON.parse(adminRaw) as OrderRecord[];
+        if (Array.isArray(parsed)) {
+          parsed.forEach((o) => o?.orderId && byId.set(o.orderId, o));
+        }
+      }
+      const customerRaw = localStorage.getItem('aura_space_orders_v1');
+      if (customerRaw) {
+        const parsed = JSON.parse(customerRaw) as OrderRecord[];
+        if (Array.isArray(parsed)) {
+          parsed.forEach((o) => o?.orderId && !byId.has(o.orderId) && byId.set(o.orderId, o));
+        }
+      }
     } catch {}
-    return [
-      {
-        orderId: 'AS-88291',
-        awbNumber: 'AWB-99382104',
-        createdAt: '2026-12-30 14:22',
-        customerName: 'Aarav Sharma',
-        email: 'aarav@example.com',
-        phone: '+91 98765 43210',
-        address: '42 Marine Drive, Colaba',
-        city: 'Mumbai',
-        state: 'Maharashtra',
-        pincode: '400001',
-        paymentMethod: 'upi',
-        paymentReference: 'UPI-REF-8839201',
-        paymentVerified: true,
-        status: 'In Print Lab',
-        subtotal: 2499,
-        shippingFee: 0,
-        codFee: 0,
-        gstAmount: 125,
-        total: 2624,
-        items: [
-          {
-            name: 'Bhagavad Gita — Cosmic Duty Tee',
-            subtitle: 'Front Graphic · 260 GSM',
-            size: 'L',
-            color: 'Obsidian Black',
-            gsm: 260,
-            unitPrice: 2499,
-            quantity: 1,
-            printPlacement: 'front',
-          },
-        ],
-      },
-      {
-        orderId: 'AS-88292',
-        awbNumber: 'AWB-99382105',
-        createdAt: '2026-12-30 16:45',
-        customerName: 'Rohan Mehta',
-        email: 'rohan@example.com',
-        phone: '+91 91234 56789',
-        address: '7th Avenue, Indiranagar',
-        city: 'Bengaluru',
-        state: 'Karnataka',
-        pincode: '560038',
-        paymentMethod: 'card',
-        paymentReference: 'CARD-TXN-49201',
-        paymentVerified: true,
-        status: 'Confirmed',
-        subtotal: 2899,
-        shippingFee: 0,
-        codFee: 0,
-        gstAmount: 145,
-        total: 3044,
-        items: [
-          {
-            name: 'JDM Skyline R34 — Midnight Drift Hoodie',
-            subtitle: 'Back Graphic · 380 GSM',
-            size: 'XL',
-            color: 'Vintage Charcoal',
-            gsm: 380,
-            unitPrice: 2899,
-            quantity: 1,
-            printPlacement: 'back',
-          },
-        ],
-      },
-    ];
+    SEED_ADMIN_ORDERS.forEach((seed) => {
+      if (!byId.has(seed.orderId)) {
+        byId.set(seed.orderId, seed);
+      }
+    });
+    return Array.from(byId.values());
   });
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({
+    'AS-2026-9010': true,
+  });
+  const [orderFeedback, setOrderFeedback] = useState<string | null>(null);
 
   // AI Templates state
   const [aiTemplates, setAiTemplates] = useState<AiPromptTemplate[]>(() => {
@@ -296,8 +261,25 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
     recordAudit('SESSION_LOCK', `Admin session locked or signed out.`);
   };
 
-  // Overview metrics
+  // Overview metrics & Production economics
   const totalRevenue = useMemo(() => orders.reduce((sum, o) => sum + o.total, 0), [orders]);
+  const totalUnitsOrdered = useMemo(
+    () => orders.reduce((sum, o) => sum + o.items.reduce((s, it) => s + Math.max(1, it.quantity || 1), 0), 0),
+    [orders]
+  );
+  const economicsSummary = useMemo(() => {
+    return orders.reduce(
+      (acc, order) => {
+        const s = getOrderProductionSummary(order);
+        acc.blankCost += s.blankCost;
+        acc.printCost += s.printCost;
+        acc.totalCost += s.totalCost;
+        acc.netProfit += s.netProfit;
+        return acc;
+      },
+      { blankCost: 0, printCost: 0, totalCost: 0, netProfit: 0 }
+    );
+  }, [orders]);
   const pendingOrdersCount = useMemo(() => orders.filter((o) => o.status === 'In Print Lab' || o.status === 'Confirmed').length, [orders]);
   const activeProductsCount = catalogProducts.length;
   const mensCount = catalogProducts.filter((p) => p.audience === 'mens').length;
@@ -528,6 +510,50 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
               </div>
             </div>
 
+            {/* Production Cost & Profit Summary */}
+            <div className="rounded-2xl border border-[#D4A359]/25 bg-[#121214] p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-[#F4F1EA]">
+                    Paid Orders · Unit Cost &amp; Profit Economics
+                  </h3>
+                  <p className="text-xs text-[#9CA3AF]">
+                    Blank T-shirt cost ₹{BLANK_COST_RANGE.min}–₹{BLANK_COST_RANGE.max}/unit + Printing cost ₹{PRINT_COST_RANGE.min}–₹{PRINT_COST_RANGE.max}/unit ({totalUnitsOrdered} tees across {orders.length} paid orders)
+                  </p>
+                </div>
+                <span className="inline-flex rounded-full bg-emerald-500/15 px-3 py-1 font-mono text-[11px] font-semibold text-emerald-300">
+                  All Listed Payments Paid
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                  <p className="text-xs text-[#9CA3AF]">Blank T-Shirt Cost (₹350–₹450)</p>
+                  <p className="mt-1 font-display text-lg font-bold text-[#F4F1EA]">{formatINR(economicsSummary.blankCost)}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-[#71717A]">
+                    Avg {formatINR(totalUnitsOrdered ? economicsSummary.blankCost / totalUnitsOrdered : 0)} / tee
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                  <p className="text-xs text-[#9CA3AF]">Printing Cost (₹250–₹400)</p>
+                  <p className="mt-1 font-display text-lg font-bold text-[#F4F1EA]">{formatINR(economicsSummary.printCost)}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-[#71717A]">
+                    Avg {formatINR(totalUnitsOrdered ? economicsSummary.printCost / totalUnitsOrdered : 0)} / tee
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                  <p className="text-xs text-[#9CA3AF]">Total Production Cost</p>
+                  <p className="mt-1 font-display text-lg font-bold text-amber-300">{formatINR(economicsSummary.totalCost)}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-[#71717A]">Blank + DTF Print Lab</p>
+                </div>
+                <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
+                  <p className="text-xs text-emerald-300">Estimated Net Profit (ex-GST)</p>
+                  <p className="mt-1 font-display text-lg font-bold text-emerald-400">{formatINR(economicsSummary.netProfit)}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-emerald-300/80">After blank &amp; print costs</p>
+                </div>
+              </div>
+            </div>
+
             {/* Category Breakdown */}
             <div className="rounded-2xl border border-white/12 bg-[#121214] p-6 space-y-4">
               <h3 className="font-display text-sm font-bold text-[#F4F1EA]">Catalog Category Breakdown</h3>
@@ -564,7 +590,9 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-display text-base font-bold text-[#F4F1EA]">Orders &amp; Print Queue</h3>
-                <p className="text-xs text-[#9CA3AF]">Manage fulfillment status and download print-ready transparent assets.</p>
+                <p className="text-xs text-[#9CA3AF]">
+                  Paid orders with full customer shipping details, unique multi-tee breakdown, and blank (₹350–₹450) + print (₹250–₹400) unit costs.
+                </p>
               </div>
               <button
                 type="button"
@@ -575,68 +603,200 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
               </button>
             </div>
 
+            {orderFeedback && (
+              <div className="rounded-xl border border-[#D4A359]/40 bg-[#D4A359]/10 px-4 py-2.5 text-xs text-[#F4F1EA] flex items-center justify-between gap-3">
+                <span>{orderFeedback}</span>
+                <button
+                  type="button"
+                  onClick={() => setOrderFeedback(null)}
+                  className="text-[11px] text-[#D4A359] hover:underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             <div className="overflow-x-auto rounded-2xl border border-white/12 bg-[#121214]">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/10 bg-[#0A0A0A] text-[#9CA3AF]">
                   <tr>
                     <th className="p-4">Order ID &amp; Date</th>
-                    <th className="p-4">Customer</th>
-                    <th className="p-4">Item &amp; Garment</th>
-                    <th className="p-4">Payment</th>
+                    <th className="p-4">Customer &amp; Delivery Address</th>
+                    <th className="p-4">Items &amp; Cost Breakdown</th>
+                    <th className="p-4">Payment &amp; Profit</th>
                     <th className="p-4">Status</th>
                     <th className="p-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/8">
-                  {orders.map((order) => (
-                    <tr key={order.orderId} className="hover:bg-white/[0.02]">
-                      <td className="p-4">
-                        <span className="font-mono font-bold text-[#D4A359]">{order.orderId}</span>
-                        <p className="text-[10px] text-[#71717A]">{order.createdAt}</p>
-                      </td>
-                      <td className="p-4">
-                        <p className="font-semibold text-[#F4F1EA]">{order.customerName}</p>
-                        <p className="text-[10px] text-[#9CA3AF]">{order.city}, {order.state}</p>
-                      </td>
-                      <td className="p-4">
-                        <p className="font-medium text-[#F4F1EA]">{order.items[0]?.name}</p>
-                        <p className="text-[10px] text-[#9CA3AF]">{order.items[0]?.subtitle} · Size: {order.items[0]?.size}</p>
-                      </td>
-                      <td className="p-4">
-                        <span className="inline-flex rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                          Verified (₹{order.total})
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <select
-                          value={order.status}
-                          onChange={(e) => {
-                            const val = e.target.value as any;
-                            setOrders(orders.map((o) => (o.orderId === order.orderId ? { ...o, status: val } : o)));
-                            recordAudit('UPDATE_ORDER_STATUS', `Order ${order.orderId} status changed to ${val}`);
-                          }}
-                          className="rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1 text-xs text-[#F4F1EA] focus:border-[#D4A359] focus:outline-none cursor-pointer"
-                        >
-                          <option value="Confirmed">Confirmed</option>
-                          <option value="In Print Lab">In Print Lab</option>
-                          <option value="Dispatched">Dispatched</option>
-                          <option value="Delivered">Delivered</option>
-                        </select>
-                      </td>
-                      <td className="p-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            alert(`Downloading print-ready 300 DPI high-resolution PNG vault asset for order ${order.orderId}`);
-                            recordAudit('DOWNLOAD_PRINT_ASSET', `Downloaded print asset for ${order.orderId}`);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-[11px] font-semibold text-[#F4F1EA] hover:border-[#D4A359] cursor-pointer"
-                        >
-                          <Download className="h-3.5 w-3.5 text-[#D4A359]" /> Print Asset
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {orders.map((order) => {
+                    const summary = getOrderProductionSummary(order);
+                    const totalQty = order.items.reduce((s, it) => s + Math.max(1, it.quantity || 1), 0);
+                    const isExpanded = Boolean(expandedOrderIds[order.orderId]);
+                    return (
+                      <React.Fragment key={order.orderId}>
+                        <tr className="hover:bg-white/[0.02] align-top">
+                          <td className="p-4 whitespace-nowrap">
+                            <span className="font-mono font-bold text-[#D4A359]">{order.orderId}</span>
+                            <p className="text-[10px] text-[#71717A]">{order.createdAt}</p>
+                            <p className="mt-0.5 font-mono text-[10px] text-[#9CA3AF]">{order.awbNumber}</p>
+                          </td>
+                          <td className="p-4 max-w-[260px]">
+                            <p className="font-semibold text-[#F4F1EA]">{order.customerName}</p>
+                            {order.phone && (
+                              <p className="font-mono text-[11px] text-[#D4A359] mt-0.5">
+                                Ph: {order.phone}
+                              </p>
+                            )}
+                            {order.address && (
+                              <p className="text-[11px] text-[#D4D4D8] mt-1 leading-relaxed">
+                                {order.address}
+                              </p>
+                            )}
+                            <p className="text-[10px] text-[#9CA3AF]">
+                              {order.city}, {order.state} {order.pincode ? `— ${order.pincode}` : ''}
+                            </p>
+                          </td>
+                          <td className="p-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-[#F4F1EA]">
+                                {order.items.length === 1
+                                  ? order.items[0].name
+                                  : `${totalQty} Unique T-Shirts (No Repeats)`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedOrderIds((prev) => ({
+                                    ...prev,
+                                    [order.orderId]: !prev[order.orderId],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-medium text-[#D4A359] hover:border-[#D4A359] cursor-pointer"
+                              >
+                                {isExpanded ? (
+                                  <>
+                                    Hide {order.items.length > 1 ? `All ${totalQty}` : 'Costs'} <ChevronUp className="h-3 w-3" />
+                                  </>
+                                ) : (
+                                  <>
+                                    View {order.items.length > 1 ? `All ${totalQty} Tees` : 'Costs'} <ChevronDown className="h-3 w-3" />
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <p className="mt-1 text-[10px] text-[#9CA3AF]">
+                              Blank: <span className="font-mono text-[#F4F1EA]">{formatINR(summary.blankCost)}</span> · Print:{' '}
+                              <span className="font-mono text-[#F4F1EA]">{formatINR(summary.printCost)}</span> · COGS:{' '}
+                              <span className="font-mono text-amber-300">{formatINR(summary.totalCost)}</span>
+                            </p>
+                          </td>
+                          <td className="p-4 whitespace-nowrap">
+                            <span className="inline-flex rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                              {order.paymentVerified ? 'Paid' : 'Pending'} · {formatINR(order.total)}
+                            </span>
+                            <p className="mt-1 font-mono text-[10px] text-emerald-400">
+                              Net Profit: {formatINR(summary.netProfit)}
+                            </p>
+                            <p className="text-[10px] text-[#71717A] uppercase">{order.paymentMethod}</p>
+                          </td>
+                          <td className="p-4">
+                            <select
+                              value={order.status}
+                              onChange={(e) => {
+                                const val = e.target.value as OrderRecord['status'];
+                                const next = orders.map((o) =>
+                                  o.orderId === order.orderId ? { ...o, status: val } : o
+                                );
+                                setOrders(next);
+                                try {
+                                  localStorage.setItem(ADMIN_ORDERS_STORAGE, JSON.stringify(next));
+                                } catch {}
+                                recordAudit('UPDATE_ORDER_STATUS', `Order ${order.orderId} status changed to ${val}`);
+                              }}
+                              className="rounded-lg border border-white/15 bg-[#0A0A0A] px-2.5 py-1 text-xs text-[#F4F1EA] focus:border-[#D4A359] focus:outline-none cursor-pointer"
+                            >
+                              <option value="Confirmed">Confirmed</option>
+                              <option value="In Print Lab">In Print Lab</option>
+                              <option value="Quality Check">Quality Check</option>
+                              <option value="Dispatched">Dispatched</option>
+                              <option value="Delivered">Delivered</option>
+                            </select>
+                          </td>
+                          <td className="p-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrderFeedback(`Print sheet & 300 DPI vault manifest queued for ${order.orderId} (${order.customerName}).`);
+                                recordAudit('DOWNLOAD_PRINT_ASSET', `Downloaded print manifest for ${order.orderId}`);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-[11px] font-semibold text-[#F4F1EA] hover:border-[#D4A359] cursor-pointer"
+                            >
+                              <Download className="h-3.5 w-3.5 text-[#D4A359]" /> Print Asset
+                            </button>
+                          </td>
+                        </tr>
+
+                        {isExpanded && (
+                          <tr className="bg-[#0A0A0C]">
+                            <td colSpan={6} className="px-4 py-4">
+                              <div className="rounded-xl border border-white/10 bg-[#121214] p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                                  <p className="font-mono text-[11px] tracking-[0.12em] text-[#D4A359] uppercase">
+                                    {order.orderId} · Line-Item Manifest ({totalQty} Garments · Blank ₹350–₹450 · Print ₹250–₹400)
+                                  </p>
+                                  <p className="font-mono text-[11px] text-[#9CA3AF]">
+                                    Subtotal {formatINR(order.subtotal)} · GST {formatINR(order.gstAmount)} · Paid Total{' '}
+                                    <span className="text-[#F4F1EA] font-semibold">{formatINR(order.total)}</span>
+                                  </p>
+                                </div>
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-left text-[11px]">
+                                    <thead className="text-[#71717A] border-b border-white/8">
+                                      <tr>
+                                        <th className="py-2 pr-3">#</th>
+                                        <th className="py-2 pr-3">SKU</th>
+                                        <th className="py-2 pr-3">Car T-Shirt / Garment</th>
+                                        <th className="py-2 pr-3">Specs &amp; Placement</th>
+                                        <th className="py-2 pr-3 text-right">Blank Tee Cost</th>
+                                        <th className="py-2 pr-3 text-right">Print Cost</th>
+                                        <th className="py-2 pr-3 text-right">Unit Cost</th>
+                                        <th className="py-2 pr-3 text-right">Sold Price</th>
+                                        <th className="py-2 text-right">Net Margin</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-white/6">
+                                      {order.items.map((item, idx) => {
+                                        const c = getItemProductionCosts(item);
+                                        const revenue = item.unitPrice * Math.max(1, item.quantity || 1);
+                                        const margin = revenue - c.totalCost;
+                                        return (
+                                          <tr key={`${order.orderId}-line-${idx}`} className="hover:bg-white/[0.02]">
+                                            <td className="py-2 pr-3 font-mono text-[#71717A]">{idx + 1}</td>
+                                            <td className="py-2 pr-3 font-mono text-[#D4A359]">{item.sku || `ITEM-${idx + 1}`}</td>
+                                            <td className="py-2 pr-3 font-medium text-[#F4F1EA]">{item.name}</td>
+                                            <td className="py-2 pr-3 text-[#9CA3AF]">
+                                              {item.gsm} GSM · {item.color} · Size {item.size} × {item.quantity} ·{' '}
+                                              <span className="capitalize text-[#F4F1EA]">{item.printPlacement || 'front'}</span>
+                                            </td>
+                                            <td className="py-2 pr-3 text-right font-mono text-[#D4D4D8]">{formatINR(c.blankCost)}</td>
+                                            <td className="py-2 pr-3 text-right font-mono text-[#D4D4D8]">{formatINR(c.printCost)}</td>
+                                            <td className="py-2 pr-3 text-right font-mono text-amber-300">{formatINR(c.totalCost)}</td>
+                                            <td className="py-2 pr-3 text-right font-mono text-[#F4F1EA]">{formatINR(revenue)}</td>
+                                            <td className="py-2 text-right font-mono text-emerald-400">+{formatINR(margin)}</td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

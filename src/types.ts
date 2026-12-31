@@ -177,6 +177,7 @@ export type PaymentMethod = 'upi' | 'card' | 'netbanking' | 'cod';
 export type UpiApp = 'gpay' | 'phonepe' | 'paytm' | 'manual';
 
 export interface CustomerOrderItem {
+  sku?: string;
   name: string;
   subtitle?: string;
   size: string;
@@ -188,6 +189,9 @@ export interface CustomerOrderItem {
   printPlacement?: string;
   isCustom?: boolean;
   previewUrl?: string;
+  blankCost?: number;
+  printCost?: number;
+  unitCostTotal?: number;
 }
 
 /** Strictly sanitized customer-facing order record — zero printFileUrl or raw PNG links */
@@ -211,6 +215,9 @@ export interface OrderRecord {
   codFee: number;
   gstAmount: number;
   total: number;
+  blankCostTotal?: number;
+  printCostTotal?: number;
+  productionCostTotal?: number;
   hasCustomItems?: boolean;
   items: CustomerOrderItem[];
 }
